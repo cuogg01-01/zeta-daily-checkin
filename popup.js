@@ -36,21 +36,6 @@ function formatDuration(totalSeconds) {
   return minutes + '분 ' + String(remainder).padStart(2, '0') + '초';
 }
 
-function getTrackingMessage(reason) {
-  const messages = {
-    tracking: '제타 탭을 활성 상태로 이용하고 계십니다.',
-    'tracking-popup': '출석 창을 열어두셔도 제타 이용시간을 측정합니다.',
-    idle: '키보드나 마우스 입력이 2분간 없어 측정을 일시 중지했습니다.',
-    locked: '기기가 잠겨 있어 측정을 중지했습니다.',
-    'window-unfocused': '제타가 열린 Chrome 창을 사용하시면 측정합니다.',
-    'other-tab': '제타 탭을 활성화하시면 측정합니다.',
-    'no-tab': '활성 탭을 확인할 수 없습니다.',
-    unavailable: '탭 상태를 확인하지 못해 측정을 멈췄습니다.',
-    starting: '제타 이용 상태를 확인하고 있습니다.'
-  };
-  return messages[reason] || '제타 탭에서 활동하시면 이용시간을 측정합니다.';
-}
-
 function getAnchoredActiveSeconds(wallNow, monotonicNow) {
   if (!liveClock) return 0;
 
@@ -266,9 +251,6 @@ function render(state) {
   renderCalendar();
   renderLiveActivity();
 
-  if (!elements.actionMessage.classList.contains('success')) {
-    elements.actionMessage.textContent = getTrackingMessage(state.tracker.reason);
-  }
 }
 
 async function refresh() {
@@ -295,25 +277,25 @@ attendancePopupPort.onMessage.addListener((message) => {
 
 elements.checkinButton.addEventListener('click', async () => {
   elements.checkinButton.disabled = true;
-  elements.actionMessage.textContent = '출석을 기록하고 있습니다.';
+  elements.actionMessage.textContent = '출석 처리 중입니다.';
   try {
     const response = await chrome.runtime.sendMessage({ type: 'CHECK_IN' });
     if (response && response.ok) {
       render(response.state);
-      elements.actionMessage.textContent = '+' + response.pieces + ' 피스 출석 기록 완료';
+      elements.actionMessage.textContent = '출석이 완료되었습니다.';
       elements.actionMessage.classList.add('success');
     } else if (response && response.reason === 'already-checked-in') {
-      elements.actionMessage.textContent = '오늘은 이미 출석하셨습니다.';
+      elements.actionMessage.textContent = '오늘 출석은 이미 완료되었습니다.';
       await refresh();
     } else if (response && response.reason === 'not-enough-activity') {
-      elements.actionMessage.textContent = '출석 기준 활동시간을 먼저 채워 주시기 바랍니다.';
+      elements.actionMessage.textContent = '이용시간 5분을 채우시면 출석하실 수 있습니다.';
       await refresh();
     } else {
-      elements.actionMessage.textContent = '출석을 처리하지 못했습니다. 다시 시도해 주시기 바랍니다.';
+      elements.actionMessage.textContent = '출석하지 못했습니다. 다시 시도해 주세요.';
       await refresh();
     }
   } catch (error) {
-    elements.actionMessage.textContent = '출석 요청에 실패했습니다. 잠시 후 다시 시도해 주시기 바랍니다.';
+    elements.actionMessage.textContent = '출석 처리 중 오류가 발생했습니다.';
     await refresh();
   }
 });
