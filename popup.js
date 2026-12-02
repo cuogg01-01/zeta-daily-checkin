@@ -166,8 +166,18 @@ function renderLiveActivity() {
   }
 
   elements.checkinButton.disabled = isCheckedIn || !today.canCheckIn;
-  elements.trackingStatus.textContent = latestState.tracker.active ? '측정 중' : '대기 중';
-  elements.trackingStatus.classList.toggle('active', Boolean(latestState.tracker.active));
+  const statusLabel = today.checkedIn
+    ? '출석 완료'
+    : today.canCheckIn
+      ? '출석 가능'
+      : latestState.tracker.active
+        ? '측정 중'
+        : '대기 중';
+  elements.trackingStatus.textContent = statusLabel;
+  elements.trackingStatus.classList.toggle(
+    'active',
+    Boolean(today.checkedIn || today.canCheckIn || latestState.tracker.active)
+  );
 }
 
 function renderCalendar() {
