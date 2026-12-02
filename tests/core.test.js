@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const core = require('../lib/attendance-core.js');
 
 function localTimestamp(year, monthIndex, day, hour, minute, second) {
@@ -116,4 +118,14 @@ test('monthly summary counts only dates with a completed check-in', () => {
   assert.equal(summary.attendanceDays, 1);
   assert.equal(summary.earnedPieces, 1);
   assert.equal(summary.activeSeconds, 420);
+});
+
+test('popup loads the attendance core library before popup.js', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'popup.html'), 'utf8');
+  const coreScriptIndex = html.indexOf('<script src="lib/attendance-core.js"></script>');
+  const popupScriptIndex = html.indexOf('<script src="popup.js"></script>');
+
+  assert.notEqual(coreScriptIndex, -1, 'attendance core script must be included');
+  assert.notEqual(popupScriptIndex, -1, 'popup script must be included');
+  assert.ok(coreScriptIndex < popupScriptIndex, 'attendance core must load before popup.js');
 });
