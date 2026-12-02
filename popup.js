@@ -1,7 +1,3 @@
-const REQUIRED_SECONDS = 5 * 60;
-
-// 팝업이 열려 있는 동안 백그라운드 추적기에 연결 상태를 알려줍니다.
-// 팝업이 닫히면 포트가 자동으로 해제되어 일반 창 포커스 검사가 복구됩니다.
 const attendancePopupPort = chrome.runtime.connect({
   name: 'zeta-attendance-popup'
 });
@@ -25,6 +21,7 @@ const elements = {
 
 let latestState = null;
 let visibleMonth = new Date();
+let isRefreshing = false;
 visibleMonth.setDate(1);
 
 function formatDuration(totalSeconds) {
@@ -32,7 +29,8 @@ function formatDuration(totalSeconds) {
   const minutes = Math.floor(seconds / 60);
   const remainder = seconds % 60;
   if (minutes >= 60) {
-    return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분';
+    return Math.floor(minutes / 60) + '시간 ' + (minutes % 60) + '분 ' +
+      String(remainder).padStart(2, '0') + '초';
   }
   return minutes + '분 ' + String(remainder).padStart(2, '0') + '초';
 }
@@ -44,12 +42,71 @@ function getTrackingMessage(reason) {
     idle: '키보드나 마우스 입력이 2분간 없어 측정을 잠시 멈췄습니다.',
     locked: '기기가 잠겨 있어 측정을 멈췄습니다.',
     'window-unfocused': '제타가 열린 Chrome 창을 사용하면 측정합니다.',
-    'other-tab': '제타 탭을 활성화하면 이용시간을 측정합니다.',
+    'other-tab': '제타 탭을 활성화하면 측정합니다.',
     'no-tab': '활성 탭을 확인할 수 없습니다.',
     unavailable: '탭 상태를 확인하지 못해 측정을 멈췄습니다.',
     starting: '제타 이용 상태를 확인하고 있습니다.'
   };
   return messages[reason] || '제타 탭에서 활동하면 이용시간을 측정합니다.';
+}
+
+function getLiveToday(state, now) {
+  const dateKey = ZetaAttendanceCore.getLocalDateKey(now);
+  const isSameDate = state.today.date === dateKey;
+  const baseSeconds = isSameDate ? state.today.activeSeconds : 0;
+  const activeSeconds = ZetaAttendanceCore.getLiveActiveSeconds(
+    baseSeconds,
+    state.tracker.lastCheckpointAt,
+    now,
+    state.tracker.active
+  );
+  const requiredSeconds = state.requiredSeconds;
+  const checkedIn = isSameDate && state.today.checkedIn;
+  return {
+    date: dateKey,
+    activeSeconds: activeSeconds,
+    requiredSeconds: requiredSeconds,
+    progressPercent: Math.min(100, Math.floor((activeSeconds / requiredSeconds) * 100)),
+    checkedIn: checkedIn,
+    canCheckIn: !checkedIn && activeSeconds >= requiredSeconds
+  };
+}
+
+function renderLiveActivity() {
+  if (!latestState) return;
+
+  const now = Date.now();
+  const currentDateKey = ZetaAttendanceCore.getLocalDateKey(now);
+  if (latestState.today.date !== currentDateKey && !isRefreshing) {
+    refresh();
+  }
+
+  const today = getLiveToday(latestState, now);
+  const isCheckedIn = today.checkedIn;
+  const progress = Math.min(100, today.progressPercent);
+
+  elements.activeTime.textContent = formatDuration(today.activeSeconds);
+  elements.requiredTime.textContent = '출석 기준 ' +
+    Math.floor(latestState.requiredSeconds / 60) + '분';
+  elements.progressFill.style.width = progress + '%';
+  elements.progressTrack.setAttribute('aria-valuenow', String(progress));
+
+  if (isCheckedIn) {
+    elements.progressCopy.textContent = '오늘 출석을 완료했습니다. 내일 다시 만나요!';
+    elements.checkinButton.textContent = '오늘 출석 완료';
+  } else if (today.canCheckIn) {
+    elements.progressCopy.textContent = '출석 조건을 달성했습니다. 버튼을 눌러 출석하세요.';
+    elements.checkinButton.textContent = '출석 체크하기';
+  } else {
+    const remaining = Math.max(0, latestState.requiredSeconds - today.activeSeconds);
+    elements.progressCopy.textContent =
+      '출석까지 ' + formatDuration(remaining) + ' 더 활동하면 됩니다.';
+    elements.checkinButton.textContent = '5분 활동 후 출석 가능';
+  }
+
+  elements.checkinButton.disabled = isCheckedIn || !today.canCheckIn;
+  elements.trackingStatus.textContent = latestState.tracker.active ? '측정 중' : '대기 중';
+  elements.trackingStatus.classList.toggle('active', Boolean(latestState.tracker.active));
 }
 
 function renderCalendar() {
@@ -124,31 +181,6 @@ function getVisibleMonthSummary(days, year, month) {
 
 function render(state) {
   latestState = state;
-  const today = state.today;
-  const isCheckedIn = today.checkedIn;
-  const progress = Math.min(100, today.progressPercent);
-
-  elements.activeTime.textContent = formatDuration(today.activeSeconds);
-  elements.requiredTime.textContent = '출석 기준 ' + Math.floor(state.requiredSeconds / 60) + '분';
-  elements.progressFill.style.width = progress + '%';
-  elements.progressTrack.setAttribute('aria-valuenow', String(progress));
-
-  if (isCheckedIn) {
-    elements.progressCopy.textContent = '오늘 출석을 완료했습니다. 내일 다시 만나요!';
-    elements.checkinButton.textContent = '오늘 출석 완료';
-  } else if (today.canCheckIn) {
-    elements.progressCopy.textContent = '출석 조건을 달성했습니다. 버튼을 눌러 출석하세요.';
-    elements.checkinButton.textContent = '출석 체크하기';
-  } else {
-    const remaining = Math.max(0, state.requiredSeconds - today.activeSeconds);
-    elements.progressCopy.textContent =
-      '출석까지 ' + formatDuration(remaining) + ' 더 활동하면 됩니다.';
-    elements.checkinButton.textContent = '5분 활동 후 출석 가능';
-  }
-
-  elements.checkinButton.disabled = isCheckedIn || !today.canCheckIn;
-  elements.trackingStatus.textContent = state.tracker.active ? '측정 중' : '대기 중';
-  elements.trackingStatus.classList.toggle('active', Boolean(state.tracker.active));
 
   const current = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1);
   const now = new Date();
@@ -160,25 +192,26 @@ function render(state) {
   elements.monthAttendance.textContent = monthSummary.attendanceDays + '일';
   elements.monthPieces.textContent = monthSummary.earnedPieces + ' 피스';
   renderCalendar();
+  renderLiveActivity();
 
-  if (!elements.actionMessage.textContent) {
+  if (!elements.actionMessage.classList.contains('success')) {
     elements.actionMessage.textContent = getTrackingMessage(state.tracker.reason);
-    elements.actionMessage.classList.remove('success');
   }
 }
 
 async function refresh() {
+  if (isRefreshing) return;
+  isRefreshing = true;
   try {
     const response = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
     if (!response || !response.ok) throw new Error('상태를 불러오지 못했습니다.');
     render(response);
-    if (!elements.actionMessage.classList.contains('success')) {
-      elements.actionMessage.textContent = getTrackingMessage(response.tracker.reason);
-    }
   } catch (error) {
     elements.trackingStatus.textContent = '연결 오류';
     elements.progressCopy.textContent = '확장 프로그램을 새로고침한 뒤 다시 시도해 주세요.';
     elements.actionMessage.textContent = error.message;
+  } finally {
+    isRefreshing = false;
   }
 }
 
@@ -218,4 +251,7 @@ elements.nextMonth.addEventListener('click', () => {
 });
 
 refresh();
+// 화면의 시간·진행 막대·출석 버튼 상태만 1초마다 갱신합니다.
+// 백그라운드 저장 및 서버 호출은 매초 발생하지 않습니다.
+setInterval(renderLiveActivity, 1000);
 setInterval(refresh, 30000);
