@@ -1,5 +1,11 @@
 const REQUIRED_SECONDS = 5 * 60;
 
+// 팝업이 열려 있는 동안 백그라운드 추적기에 연결 상태를 알려줍니다.
+// 팝업이 닫히면 포트가 자동으로 해제되어 일반 창 포커스 검사가 복구됩니다.
+const attendancePopupPort = chrome.runtime.connect({
+  name: 'zeta-attendance-popup'
+});
+
 const elements = {
   trackingStatus: document.getElementById('tracking-status'),
   activeTime: document.getElementById('active-time'),
@@ -34,7 +40,8 @@ function formatDuration(totalSeconds) {
 function getTrackingMessage(reason) {
   const messages = {
     tracking: '제타 탭을 활성 상태로 이용 중입니다.',
-    idle: '키보드나 마우스 입력이 없어 측정을 잠시 멈췄습니다.',
+    'tracking-popup': '출석 창을 열어둔 상태에서도 제타 이용시간을 측정하고 있습니다.',
+    idle: '키보드나 마우스 입력이 2분간 없어 측정을 잠시 멈췄습니다.',
     locked: '기기가 잠겨 있어 측정을 멈췄습니다.',
     'window-unfocused': '제타가 열린 Chrome 창을 사용하면 측정합니다.',
     'other-tab': '제타 탭을 활성화하면 이용시간을 측정합니다.',
@@ -50,9 +57,10 @@ function renderCalendar() {
   const month = visibleMonth.getMonth();
   const firstDay = new Date(year, month, 1).getDay();
   const totalDays = new Date(year, month + 1, 0).getDate();
-  const todayKey = new Date().getFullYear() + '-' +
-    String(new Date().getMonth() + 1).padStart(2, '0') + '-' +
-    String(new Date().getDate()).padStart(2, '0');
+  const todayDate = new Date();
+  const todayKey = todayDate.getFullYear() + '-' +
+    String(todayDate.getMonth() + 1).padStart(2, '0') + '-' +
+    String(todayDate.getDate()).padStart(2, '0');
 
   elements.monthLabel.textContent = new Intl.DateTimeFormat('ko-KR', {
     year: 'numeric',
@@ -86,7 +94,6 @@ function renderCalendar() {
     elements.calendarDays.appendChild(cell);
   }
 
-  const firstDayOfNextMonth = new Date(year, month + 1, 1).getDay();
   const trailingCells = (7 - ((firstDay + totalDays) % 7)) % 7;
   for (let i = 0; i < trailingCells; i += 1) {
     const blank = document.createElement('span');
@@ -100,6 +107,19 @@ function renderCalendar() {
     year > now.getFullYear() ||
     (year === now.getFullYear() && month >= now.getMonth());
   elements.prevMonth.disabled = false;
+}
+
+function getVisibleMonthSummary(days, year, month) {
+  const prefix = String(year) + '-' + String(month + 1).padStart(2, '0') + '-';
+  let attendanceDays = 0;
+  let earnedPieces = 0;
+  for (const [dateKey, record] of Object.entries(days || {})) {
+    if (dateKey.startsWith(prefix) && record && record.checkedInAt) {
+      attendanceDays += 1;
+      earnedPieces += Number(record.pieces) || 0;
+    }
+  }
+  return { attendanceDays: attendanceDays, earnedPieces: earnedPieces };
 }
 
 function render(state) {
@@ -147,24 +167,14 @@ function render(state) {
   }
 }
 
-function getVisibleMonthSummary(days, year, month) {
-  const prefix = String(year) + '-' + String(month + 1).padStart(2, '0') + '-';
-  let attendanceDays = 0;
-  let earnedPieces = 0;
-  for (const [dateKey, record] of Object.entries(days || {})) {
-    if (dateKey.startsWith(prefix) && record && record.checkedInAt) {
-      attendanceDays += 1;
-      earnedPieces += Number(record.pieces) || 0;
-    }
-  }
-  return { attendanceDays: attendanceDays, earnedPieces: earnedPieces };
-}
-
 async function refresh() {
   try {
     const response = await chrome.runtime.sendMessage({ type: 'GET_STATE' });
     if (!response || !response.ok) throw new Error('상태를 불러오지 못했습니다.');
     render(response);
+    if (!elements.actionMessage.classList.contains('success')) {
+      elements.actionMessage.textContent = getTrackingMessage(response.tracker.reason);
+    }
   } catch (error) {
     elements.trackingStatus.textContent = '연결 오류';
     elements.progressCopy.textContent = '확장 프로그램을 새로고침한 뒤 다시 시도해 주세요.';
@@ -178,8 +188,6 @@ elements.checkinButton.addEventListener('click', async () => {
   try {
     const response = await chrome.runtime.sendMessage({ type: 'CHECK_IN' });
     if (response && response.ok) {
-      elements.actionMessage.textContent = '+' + response.pieces + ' 피스 출석 기록 완료';
-      elements.actionMessage.classList.add('success');
       render(response.state);
       elements.actionMessage.textContent = '+' + response.pieces + ' 피스 출석 기록 완료';
       elements.actionMessage.classList.add('success');
