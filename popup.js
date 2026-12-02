@@ -20,6 +20,7 @@ const elements = {
 };
 
 let latestState = null;
+let liveClock = null;
 let visibleMonth = new Date();
 let isRefreshing = false;
 visibleMonth.setDate(1);
@@ -50,46 +51,89 @@ function getTrackingMessage(reason) {
   return messages[reason] || '제타 탭에서 활동하면 이용시간을 측정합니다.';
 }
 
-function getLiveToday(state, now) {
-  const dateKey = ZetaAttendanceCore.getLocalDateKey(now);
+// 서버에서 받은 누적값을 단조 증가 시계(performance.now)에 연결합니다.
+// 브라우저의 화면 갱신이 늦어져도 실제 경과시간을 기준으로 다시 계산하므로
+// 초를 단순히 1씩 더하면서 누적 오차가 생기지 않습니다.
+function setLiveClock(state) {
+  const wallNow = Date.now();
+  const dateKey = ZetaAttendanceCore.getLocalDateKey(wallNow);
   const isSameDate = state.today.date === dateKey;
-  const baseSeconds = isSameDate ? state.today.activeSeconds : 0;
-  const activeSeconds = ZetaAttendanceCore.getLiveActiveSeconds(
-    baseSeconds,
-    state.tracker.lastCheckpointAt,
-    now,
-    state.tracker.active
+  const baseSeconds = isSameDate
+    ? ZetaAttendanceCore.getLiveActiveSeconds(
+      state.today.activeSeconds,
+      state.tracker.lastCheckpointAt,
+      wallNow,
+      state.tracker.active
+    )
+    : 0;
+
+  liveClock = {
+    dateKey: dateKey,
+    baseSeconds: baseSeconds,
+    startedAt: performance.now(),
+    isTracking: Boolean(state.tracker.active)
+  };
+}
+
+function getLiveToday(state, wallNow, monotonicNow) {
+  const dateKey = ZetaAttendanceCore.getLocalDateKey(wallNow);
+  if (!liveClock || liveClock.dateKey !== dateKey) {
+    setLiveClock(state);
+  }
+
+  let elapsedMilliseconds = 0;
+  if (liveClock.isTracking) {
+    elapsedMilliseconds = Math.max(0, monotonicNow - liveClock.startedAt);
+    // 앵커가 자정 이전에 만들어진 상태라면 오늘 00:00 이후 시간까지만 반영합니다.
+    const todayStart = new Date(wallNow);
+    todayStart.setHours(0, 0, 0, 0);
+    const millisecondsSinceMidnight = Math.max(0, wallNow - todayStart.getTime());
+    elapsedMilliseconds = Math.min(elapsedMilliseconds, millisecondsSinceMidnight);
+  }
+
+  const activeSecondsPrecise = ZetaAttendanceCore.getLiveActiveSecondsFromElapsed(
+    liveClock.baseSeconds,
+    elapsedMilliseconds,
+    liveClock.isTracking
   );
   const requiredSeconds = state.requiredSeconds;
-  const checkedIn = isSameDate && state.today.checkedIn;
+  const checkedIn = state.today.date === dateKey && state.today.checkedIn;
+
   return {
     date: dateKey,
-    activeSeconds: activeSeconds,
+    activeSeconds: activeSecondsPrecise,
     requiredSeconds: requiredSeconds,
-    progressPercent: Math.min(100, Math.floor((activeSeconds / requiredSeconds) * 100)),
+    progressPercent: Math.min(100, (activeSecondsPrecise / requiredSeconds) * 100),
     checkedIn: checkedIn,
-    canCheckIn: !checkedIn && activeSeconds >= requiredSeconds
+    canCheckIn: !checkedIn && activeSecondsPrecise >= requiredSeconds
   };
 }
 
 function renderLiveActivity() {
   if (!latestState) return;
 
-  const now = Date.now();
-  const currentDateKey = ZetaAttendanceCore.getLocalDateKey(now);
+  const wallNow = Date.now();
+  const currentDateKey = ZetaAttendanceCore.getLocalDateKey(wallNow);
   if (latestState.today.date !== currentDateKey && !isRefreshing) {
     refresh();
   }
 
-  const today = getLiveToday(latestState, now);
+  const today = getLiveToday(latestState, wallNow, performance.now());
   const isCheckedIn = today.checkedIn;
+  const displayTime = formatDuration(today.activeSeconds);
   const progress = Math.min(100, today.progressPercent);
 
-  elements.activeTime.textContent = formatDuration(today.activeSeconds);
+  if (elements.activeTime.textContent !== displayTime) {
+    elements.activeTime.textContent = displayTime;
+  }
   elements.requiredTime.textContent = '출석 기준 ' +
     Math.floor(latestState.requiredSeconds / 60) + '분';
-  elements.progressFill.style.width = progress + '%';
-  elements.progressTrack.setAttribute('aria-valuenow', String(progress));
+
+  const progressWidth = progress.toFixed(3) + '%';
+  if (elements.progressFill.style.width !== progressWidth) {
+    elements.progressFill.style.width = progressWidth;
+  }
+  elements.progressTrack.setAttribute('aria-valuenow', progress.toFixed(1));
 
   if (isCheckedIn) {
     elements.progressCopy.textContent = '오늘 출석을 완료했습니다. 내일 다시 만나요!';
@@ -98,7 +142,7 @@ function renderLiveActivity() {
     elements.progressCopy.textContent = '출석 조건을 달성했습니다. 버튼을 눌러 출석하세요.';
     elements.checkinButton.textContent = '출석 체크하기';
   } else {
-    const remaining = Math.max(0, latestState.requiredSeconds - today.activeSeconds);
+    const remaining = Math.max(0, today.requiredSeconds - today.activeSeconds);
     elements.progressCopy.textContent =
       '출석까지 ' + formatDuration(remaining) + ' 더 활동하면 됩니다.';
     elements.checkinButton.textContent = '5분 활동 후 출석 가능';
@@ -181,6 +225,7 @@ function getVisibleMonthSummary(days, year, month) {
 
 function render(state) {
   latestState = state;
+  setLiveClock(state);
 
   const current = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1);
   const now = new Date();
@@ -214,6 +259,13 @@ async function refresh() {
     isRefreshing = false;
   }
 }
+
+attendancePopupPort.onMessage.addListener((message) => {
+  if (message && message.type === 'TRACKER_STATE' && message.state) {
+    // 유휴/탭/창 상태가 바뀌면 최신 추적 상태로 시계 기준점을 다시 잡습니다.
+    render(message.state);
+  }
+});
 
 elements.checkinButton.addEventListener('click', async () => {
   elements.checkinButton.disabled = true;
@@ -250,8 +302,14 @@ elements.nextMonth.addEventListener('click', () => {
   if (latestState) render(latestState);
 });
 
+function animationFrame() {
+  renderLiveActivity();
+  requestAnimationFrame(animationFrame);
+}
+
 refresh();
-// 화면의 시간·진행 막대·출석 버튼 상태만 1초마다 갱신합니다.
-// 백그라운드 저장 및 서버 호출은 매초 발생하지 않습니다.
-setInterval(renderLiveActivity, 1000);
+// 화면은 브라우저의 실제 페인트 주기에 맞춰 갱신하고,
+// 경과시간은 performance.now()로 계산해 초 단위 누적 오차를 방지합니다.
+requestAnimationFrame(animationFrame);
+// 달력과 서버 저장 데이터는 기존처럼 30초마다 동기화합니다.
 setInterval(refresh, 30000);
