@@ -121,7 +121,7 @@ h2 { margin: 0; font-size: 15px; letter-spacing: -0.35px; }
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, #8276e8, #5f54cb);
-  transition: width 180ms ease;
+  transition: none;
 }
 .progress-copy {
   min-height: 16px;
