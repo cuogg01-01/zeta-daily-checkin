@@ -25,6 +25,23 @@ test('tracking requires browser focus when the check-in popup is closed', () => 
   assert.equal(core.isWindowEligibleForTracking(false, false, false), false);
 });
 
+test('live popup display advances by whole seconds between background checkpoints', () => {
+  const checkpoint = localTimestamp(2026, 11, 2, 12, 0, 0);
+  assert.equal(core.getLiveActiveSeconds(42, checkpoint, checkpoint + 1000, true), 43);
+  assert.equal(core.getLiveActiveSeconds(42, checkpoint, checkpoint + 5000, true), 47);
+});
+
+test('live popup display does not advance while tracking is paused', () => {
+  const checkpoint = localTimestamp(2026, 11, 2, 12, 0, 0);
+  assert.equal(core.getLiveActiveSeconds(42, checkpoint, checkpoint + 5000, false), 42);
+});
+
+test('live popup display starts from midnight when checkpoint belongs to previous day', () => {
+  const previousDay = localTimestamp(2026, 11, 1, 23, 59, 30);
+  const todayStart = localTimestamp(2026, 11, 2, 0, 0, 0);
+  assert.equal(core.getLiveActiveSeconds(0, previousDay, todayStart + 3000, true), 3);
+});
+
 test('active time is split at local midnight', () => {
   const days = {};
   const start = localTimestamp(2026, 11, 1, 23, 59, 0);
