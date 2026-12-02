@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zeta Daily Check-in</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand-mark" aria-hidden="true">Z</div>
+      <div>
+        <p class="eyebrow">ZETA COMPANION PROJECT</p>
+        <h1>Daily Check-in</h1>
+      </div>
+      <span id="tracking-status" class="status-pill">확인 중</span>
+    </header>
+
+    <section class="hero-card" aria-labelledby="today-title">
+      <div class="hero-heading">
+        <div>
+          <p class="eyebrow">TODAY'S CHECK-IN</p>
+          <h2 id="today-title">오늘도 제타와 함께</h2>
+        </div>
+        <div class="reward-icon" aria-hidden="true">✦</div>
+      </div>
+
+      <div class="time-row">
+        <strong id="active-time">0분</strong>
+        <span id="required-time">출석 기준 5분</span>
+      </div>
+
+      <div class="progress-track" role="progressbar" aria-label="오늘 출석 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
+        <div id="progress-fill" class="progress-fill"></div>
+      </div>
+      <p id="progress-copy" class="progress-copy">제타에서 5분 활동하면 출석할 수 있어요.</p>
+
+      <button id="checkin-button" class="checkin-button" type="button" disabled>
+        출석 조건 확인 중
+      </button>
+      <p id="action-message" class="action-message" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="summary-grid" aria-label="이번 달 요약">
+      <div class="summary-card">
+        <span class="summary-label">이번 달 출석</span>
+        <strong id="month-attendance">0일</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-label">예상 보상 기록</span>
+        <strong id="month-pieces">0 피스</strong>
+      </div>
+    </section>
+
+    <section class="calendar-card" aria-labelledby="calendar-title">
+      <div class="calendar-heading">
+        <h2 id="calendar-title">월간 출석</h2>
+        <div class="month-controls">
+          <button id="prev-month" class="month-button" type="button" aria-label="이전 달">‹</button>
+          <strong id="month-label">이번 달</strong>
+          <button id="next-month" class="month-button" type="button" aria-label="다음 달">›</button>
+        </div>
+      </div>
+      <div class="calendar-grid weekdays" aria-hidden="true">
+        <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+      </div>
+      <div id="calendar-days" class="calendar-grid calendar-days"></div>
+      <p class="calendar-legend"><span class="legend-dot"></span> 출석 완료</p>
+    </section>
+
+    <footer class="footer-note">
+      하루 한 번 · PC 현지 날짜 기준 00:00 초기화
+      <span>프로토타입: 실제 피스는 지급되지 않습니다.</span>
+    </footer>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
