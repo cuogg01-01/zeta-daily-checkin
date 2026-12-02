@@ -6,8 +6,10 @@ const IDLE_THRESHOLD_SECONDS = 120;
 const MAX_CHECKPOINT_GAP_MS = 150 * 1000;
 const REQUIRED_SECONDS = ZetaAttendanceCore.DEFAULT_REQUIRED_SECONDS;
 const REWARD_PIECES = ZetaAttendanceCore.DEFAULT_REWARD_PIECES;
+const CHECKIN_POPUP_PORT_NAME = 'zeta-attendance-popup';
 
 let syncQueue = Promise.resolve();
+let checkinPopupConnections = 0;
 
 function enqueueSync(reason) {
   syncQueue = syncQueue
@@ -56,19 +58,25 @@ async function getActivitySnapshot() {
   const tab = Array.isArray(tabs) && tabs.length > 0 ? tabs[0] : null;
   const url = String(tab && (tab.url || tab.pendingUrl) || '');
   const isZeta = /^https:\/\/(?:www\.)?zeta-ai\.io(?:\/|$)/i.test(url);
-  const windowFocused = Boolean(
-    focusedWindow &&
-    focusedWindow.focused === true &&
-    focusedWindow.state !== 'minimized'
+  const windowFocused = Boolean(focusedWindow && focusedWindow.focused === true);
+  const windowMinimized = Boolean(focusedWindow && focusedWindow.state === 'minimized');
+  const popupOpen = checkinPopupConnections > 0;
+  const windowEligible = ZetaAttendanceCore.isWindowEligibleForTracking(
+    windowFocused,
+    windowMinimized,
+    popupOpen
   );
 
   if (idleState === 'locked') return { eligible: false, reason: 'locked' };
   if (idleState !== 'active') return { eligible: false, reason: 'idle' };
-  if (!windowFocused) return { eligible: false, reason: 'window-unfocused' };
+  if (!windowEligible) return { eligible: false, reason: 'window-unfocused' };
   if (!tab) return { eligible: false, reason: 'no-tab' };
   if (!isZeta) return { eligible: false, reason: 'other-tab' };
 
-  return { eligible: true, reason: 'tracking' };
+  return {
+    eligible: true,
+    reason: popupOpen && !windowFocused ? 'tracking-popup' : 'tracking'
+  };
 }
 
 async function syncTracker(_reason) {
@@ -97,7 +105,7 @@ async function syncTracker(_reason) {
     data.tracker = {
       active: true,
       lastCheckpointAt: now,
-      reason: 'tracking'
+      reason: snapshot.reason
     };
   } else {
     data.tracker = {
@@ -177,6 +185,21 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.runtime.onStartup.addListener(() => {
   initialize().catch((error) => console.error('브라우저 시작 처리 실패:', error));
+});
+
+// 출석 팝업이 열려 있는 동안 service worker와 연결을 유지합니다.
+// 팝업이 포커스를 가져가 window.focused가 false가 되는 경우에도,
+// 뒤의 활성 탭이 제타이고 PC가 유휴 상태가 아니라면 이용시간을 계속 측정합니다.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== CHECKIN_POPUP_PORT_NAME) return;
+
+  checkinPopupConnections += 1;
+  enqueueSync('attendance-popup-opened');
+
+  port.onDisconnect.addListener(() => {
+    checkinPopupConnections = Math.max(0, checkinPopupConnections - 1);
+    enqueueSync('attendance-popup-closed');
+  });
 });
 
 chrome.tabs.onActivated.addListener(() => enqueueSync('tab-activated'));
