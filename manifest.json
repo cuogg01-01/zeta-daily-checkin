@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Zeta Daily Check-in",
   "short_name": "Zeta Check-in",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "제타에서 하루 한 번 출석하고 월간 출석 현황을 확인하는 개인용 프로토타입",
   "permissions": [
     "storage",
