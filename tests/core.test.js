@@ -146,3 +146,35 @@ test('popup uses animation frames instead of a one-second interval for its live 
   assert.ok(popup.includes('requestAnimationFrame(animationFrame)'));
   assert.equal(popup.includes('setInterval(renderLiveActivity, 1000)'), false);
 });
+
+
+test('stored daily activity stops accumulating after the five-minute attendance threshold', () => {
+  const days = {};
+  const start = localTimestamp(2026, 11, 2, 12, 0, 0);
+
+  core.addIntervalByLocalDay(days, start, start + 240000);
+  core.addIntervalByLocalDay(days, start + 240000, start + 600000);
+
+  assert.equal(days['2026-12-02'].activeSeconds, 300);
+  assert.equal(core.getDailyStatus(days, start + 600000, 300).activeSeconds, 300);
+});
+
+test('live timer remains at five minutes after the attendance threshold', () => {
+  const checkpoint = localTimestamp(2026, 11, 2, 12, 0, 0);
+  assert.equal(core.getLiveActiveSeconds(290, checkpoint, checkpoint + 20000, true), 300);
+  assert.equal(core.getLiveActiveSecondsFromElapsed(299, 5000, true), 300);
+});
+
+test('legacy daily activity values above the threshold are presented as five minutes', () => {
+  const days = {
+    '2026-12-02': {
+      activeSeconds: 999,
+      checkedInAt: null,
+      pieces: 0
+    }
+  };
+  const status = core.getDailyStatus(days, localTimestamp(2026, 11, 2, 14, 0, 0), 300);
+  assert.equal(status.activeSeconds, 300);
+  assert.equal(status.progressPercent, 100);
+  assert.equal(status.canCheckIn, true);
+});
