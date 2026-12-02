@@ -143,6 +143,6 @@ test('monotonic elapsed time does not increase when tracking is paused', () => {
 
 test('popup uses animation frames instead of a one-second interval for its live timer', () => {
   const popup = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
-  assert.match(popup, /requestAnimationFrame\\(animationFrame\\)/);
-  assert.doesNotMatch(popup, /setInterval\\(renderLiveActivity,\\s*1000\\)/);
+  assert.ok(popup.includes('requestAnimationFrame(animationFrame)'));
+  assert.equal(popup.includes('setInterval(renderLiveActivity, 1000)'), false);
 });
