@@ -1,0 +1,88 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const core = require('../lib/attendance-core.js');
+
+function localTimestamp(year, monthIndex, day, hour, minute, second) {
+  return new Date(year, monthIndex, day, hour || 0, minute || 0, second || 0).getTime();
+}
+
+test('local date key follows the computer local calendar date', () => {
+  const timestamp = localTimestamp(2026, 11, 2, 13, 5, 0);
+  assert.equal(core.getLocalDateKey(timestamp), '2026-12-02');
+});
+
+test('active time is split at local midnight', () => {
+  const days = {};
+  const start = localTimestamp(2026, 11, 1, 23, 59, 0);
+  const end = localTimestamp(2026, 11, 2, 0, 1, 0);
+
+  core.addIntervalByLocalDay(days, start, end);
+
+  assert.equal(days['2026-12-01'].activeSeconds, 60);
+  assert.equal(days['2026-12-02'].activeSeconds, 60);
+});
+
+test('multiple short sessions accumulate toward the daily threshold', () => {
+  const days = {};
+  const dayStart = localTimestamp(2026, 11, 2, 10, 0, 0);
+
+  core.addIntervalByLocalDay(days, dayStart, dayStart + 120000);
+  core.addIntervalByLocalDay(days, dayStart + 300000, dayStart + 480000);
+
+  const status = core.getDailyStatus(days, dayStart, 300);
+  assert.equal(status.activeSeconds, 300);
+  assert.equal(status.canCheckIn, true);
+});
+
+test('attendance cannot be claimed before five active minutes', () => {
+  const days = {};
+  const timestamp = localTimestamp(2026, 11, 2, 12, 0, 0);
+  core.addIntervalByLocalDay(days, timestamp, timestamp + 299000);
+
+  const result = core.claimAttendance(days, timestamp + 299000, 300, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'not-enough-activity');
+});
+
+test('attendance can be claimed once after the threshold', () => {
+  const days = {};
+  const timestamp = localTimestamp(2026, 11, 2, 12, 0, 0);
+  core.addIntervalByLocalDay(days, timestamp, timestamp + 300000);
+
+  const first = core.claimAttendance(days, timestamp + 300000, 300, 1);
+  const second = core.claimAttendance(days, timestamp + 301000, 300, 1);
+
+  assert.equal(first.ok, true);
+  assert.equal(first.pieces, 1);
+  assert.equal(second.ok, false);
+  assert.equal(second.reason, 'already-checked-in');
+});
+
+test('a new local date has a separate attendance opportunity', () => {
+  const days = {};
+  const firstDay = localTimestamp(2026, 11, 2, 12, 0, 0);
+  const nextDay = localTimestamp(2026, 11, 3, 12, 0, 0);
+
+  core.addIntervalByLocalDay(days, firstDay, firstDay + 300000);
+  core.claimAttendance(days, firstDay + 300000, 300, 1);
+  core.addIntervalByLocalDay(days, nextDay, nextDay + 300000);
+
+  const nextDayStatus = core.getDailyStatus(days, nextDay + 300000, 300);
+  assert.equal(nextDayStatus.checkedIn, false);
+  assert.equal(nextDayStatus.canCheckIn, true);
+});
+
+test('monthly summary counts only dates with a completed check-in', () => {
+  const days = {};
+  const firstDay = localTimestamp(2026, 11, 2, 9, 0, 0);
+  const secondDay = localTimestamp(2026, 11, 3, 9, 0, 0);
+
+  core.addIntervalByLocalDay(days, firstDay, firstDay + 300000);
+  core.claimAttendance(days, firstDay + 300000, 300, 1);
+  core.addIntervalByLocalDay(days, secondDay, secondDay + 120000);
+
+  const summary = core.getMonthSummary(days, 2026, 11);
+  assert.equal(summary.attendanceDays, 1);
+  assert.equal(summary.earnedPieces, 1);
+  assert.equal(summary.activeSeconds, 420);
+});
