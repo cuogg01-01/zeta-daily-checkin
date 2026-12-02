@@ -4,7 +4,8 @@
   "private": true,
   "description": "A daily check-in Chrome extension prototype for Zeta",
   "scripts": {
-    "test": "node --test"
+    "check": "node --check background.js && node --check popup.js && node --check lib/attendance-core.js",
+    "test": "npm run check && node --test"
   },
   "engines": {
     "node": ">=20"
