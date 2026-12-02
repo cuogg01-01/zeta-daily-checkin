@@ -11,6 +11,20 @@ test('local date key follows the computer local calendar date', () => {
   assert.equal(core.getLocalDateKey(timestamp), '2026-12-02');
 });
 
+test('popup focus does not pause tracking on the active Zeta tab', () => {
+  assert.equal(core.isWindowEligibleForTracking(false, false, true), true);
+});
+
+test('tracking still pauses when Chrome window is minimized', () => {
+  assert.equal(core.isWindowEligibleForTracking(true, true, true), false);
+  assert.equal(core.isWindowEligibleForTracking(false, true, false), false);
+});
+
+test('tracking requires browser focus when the check-in popup is closed', () => {
+  assert.equal(core.isWindowEligibleForTracking(true, false, false), true);
+  assert.equal(core.isWindowEligibleForTracking(false, false, false), false);
+});
+
 test('active time is split at local midnight', () => {
   const days = {};
   const start = localTimestamp(2026, 11, 1, 23, 59, 0);
