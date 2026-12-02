@@ -178,3 +178,15 @@ test('legacy daily activity values above the threshold are presented as five min
   assert.equal(status.progressPercent, 100);
   assert.equal(status.canCheckIn, true);
 });
+
+
+test('popup hides internal tracking explanations from users', () => {
+  const popup = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'popup.html'), 'utf8');
+
+  assert.equal(popup.includes('getTrackingMessage'), false);
+  assert.equal(popup.includes('출석 창을 열어두셔도'), false);
+  assert.equal(popup.includes('키보드나 마우스 입력이 2분간 없어'), false);
+  assert.equal(html.includes('오늘도 제타와 함께해 주셔서 감사합니다'), false);
+  assert.equal(html.includes('피스는 실제로 지급되지 않으며, 보상 기록만 표시됩니다.'), false);
+});
