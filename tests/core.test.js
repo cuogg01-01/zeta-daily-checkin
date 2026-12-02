@@ -129,3 +129,20 @@ test('popup loads the attendance core library before popup.js', () => {
   assert.notEqual(popupScriptIndex, -1, 'popup script must be included');
   assert.ok(coreScriptIndex < popupScriptIndex, 'attendance core must load before popup.js');
 });
+
+
+test('monotonic elapsed time is displayed from actual elapsed milliseconds', () => {
+  assert.equal(core.getLiveActiveSecondsFromElapsed(12, 1000, true), 13);
+  assert.equal(core.getLiveActiveSecondsFromElapsed(12, 2000, true), 14);
+  assert.equal(core.getLiveActiveSecondsFromElapsed(12, 2500, true), 14.5);
+});
+
+test('monotonic elapsed time does not increase when tracking is paused', () => {
+  assert.equal(core.getLiveActiveSecondsFromElapsed(12, 5000, false), 12);
+});
+
+test('popup uses animation frames instead of a one-second interval for its live timer', () => {
+  const popup = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
+  assert.match(popup, /requestAnimationFrame\\(animationFrame\\)/);
+  assert.doesNotMatch(popup, /setInterval\\(renderLiveActivity,\\s*1000\\)/);
+});
