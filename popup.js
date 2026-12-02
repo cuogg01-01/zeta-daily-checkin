@@ -51,61 +51,78 @@ function getTrackingMessage(reason) {
   return messages[reason] || '제타 탭에서 활동하면 이용시간을 측정합니다.';
 }
 
-// 서버에서 받은 누적값을 단조 증가 시계(performance.now)에 연결합니다.
-// 브라우저의 화면 갱신이 늦어져도 실제 경과시간을 기준으로 다시 계산하므로
-// 초를 단순히 1씩 더하면서 누적 오차가 생기지 않습니다.
-function setLiveClock(state) {
-  const wallNow = Date.now();
-  const dateKey = ZetaAttendanceCore.getLocalDateKey(wallNow);
-  const isSameDate = state.today.date === dateKey;
-  const baseSeconds = isSameDate
-    ? ZetaAttendanceCore.getLiveActiveSeconds(
-      state.today.activeSeconds,
-      state.tracker.lastCheckpointAt,
-      wallNow,
-      state.tracker.active
-    )
+function getAnchoredActiveSeconds(wallNow, monotonicNow) {
+  if (!liveClock) return 0;
+
+  const currentDateKey = ZetaAttendanceCore.getLocalDateKey(wallNow);
+  if (liveClock.dateKey !== currentDateKey) return 0;
+
+  const elapsedMilliseconds = liveClock.isTracking
+    ? Math.max(0, monotonicNow - liveClock.startedAt)
     : 0;
 
-  liveClock = {
-    dateKey: dateKey,
-    baseSeconds: baseSeconds,
-    startedAt: performance.now(),
-    isTracking: Boolean(state.tracker.active)
-  };
-}
-
-function getLiveToday(state, wallNow, monotonicNow) {
-  const dateKey = ZetaAttendanceCore.getLocalDateKey(wallNow);
-  if (!liveClock || liveClock.dateKey !== dateKey) {
-    setLiveClock(state);
-  }
-
-  let elapsedMilliseconds = 0;
-  if (liveClock.isTracking) {
-    elapsedMilliseconds = Math.max(0, monotonicNow - liveClock.startedAt);
-    // 앵커가 자정 이전에 만들어진 상태라면 오늘 00:00 이후 시간까지만 반영합니다.
-    const todayStart = new Date(wallNow);
-    todayStart.setHours(0, 0, 0, 0);
-    const millisecondsSinceMidnight = Math.max(0, wallNow - todayStart.getTime());
-    elapsedMilliseconds = Math.min(elapsedMilliseconds, millisecondsSinceMidnight);
-  }
-
-  const activeSecondsPrecise = ZetaAttendanceCore.getLiveActiveSecondsFromElapsed(
+  return ZetaAttendanceCore.getLiveActiveSecondsFromElapsed(
     liveClock.baseSeconds,
     elapsedMilliseconds,
     liveClock.isTracking
   );
+}
+
+// 백그라운드에서 받은 누적 기록과 performance.now()를 연결합니다.
+// 동일한 추적 상태로 새 데이터를 받아도 기준점을 재설정하지 않아 초가 뒤로 가거나
+// 2초씩 건너뛰는 현상을 줄입니다.
+function syncLiveClock(state) {
+  const wallNow = Date.now();
+  const monotonicNow = performance.now();
+  const dateKey = ZetaAttendanceCore.getLocalDateKey(wallNow);
+  const nextTracking = Boolean(state.tracker.active);
+
+  if (!liveClock || liveClock.dateKey !== dateKey) {
+    const isSameDate = state.today.date === dateKey;
+    const baseSeconds = isSameDate
+      ? ZetaAttendanceCore.getLiveActiveSeconds(
+        state.today.activeSeconds,
+        state.tracker.lastCheckpointAt,
+        wallNow,
+        nextTracking
+      )
+      : 0;
+
+    liveClock = {
+      dateKey: dateKey,
+      baseSeconds: baseSeconds,
+      startedAt: monotonicNow,
+      isTracking: nextTracking
+    };
+    return;
+  }
+
+  // 실제 추적이 시작/중지되는 순간에만 시계 기준점을 재설정합니다.
+  // 일분 단위 저장, 팝업 갱신, 상태 알림만으로는 화면 시간이 초기화되지 않습니다.
+  if (liveClock.isTracking !== nextTracking) {
+    const frozenSeconds = getAnchoredActiveSeconds(wallNow, monotonicNow);
+    liveClock = {
+      dateKey: dateKey,
+      baseSeconds: frozenSeconds,
+      startedAt: monotonicNow,
+      isTracking: nextTracking
+    };
+  }
+}
+
+function getLiveToday(state, wallNow, monotonicNow) {
+  const dateKey = ZetaAttendanceCore.getLocalDateKey(wallNow);
+  const activeSeconds = getAnchoredActiveSeconds(wallNow, monotonicNow);
   const requiredSeconds = state.requiredSeconds;
   const checkedIn = state.today.date === dateKey && state.today.checkedIn;
 
   return {
     date: dateKey,
-    activeSeconds: activeSecondsPrecise,
+    activeSeconds: activeSeconds,
     requiredSeconds: requiredSeconds,
-    progressPercent: Math.min(100, (activeSecondsPrecise / requiredSeconds) * 100),
+    progressPercent: Math.min(100, (activeSeconds / requiredSeconds) * 100),
     checkedIn: checkedIn,
-    canCheckIn: !checkedIn && activeSecondsPrecise >= requiredSeconds
+    canCheckIn: !checkedIn && activeSeconds >= requiredSeconds
   };
 }
 
@@ -224,8 +241,8 @@ function getVisibleMonthSummary(days, year, month) {
 }
 
 function render(state) {
+  syncLiveClock(state);
   latestState = state;
-  setLiveClock(state);
 
   const current = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1);
   const now = new Date();
@@ -262,7 +279,6 @@ async function refresh() {
 
 attendancePopupPort.onMessage.addListener((message) => {
   if (message && message.type === 'TRACKER_STATE' && message.state) {
-    // 유휴/탭/창 상태가 바뀌면 최신 추적 상태로 시계 기준점을 다시 잡습니다.
     render(message.state);
   }
 });
@@ -308,8 +324,5 @@ function animationFrame() {
 }
 
 refresh();
-// 화면은 브라우저의 실제 페인트 주기에 맞춰 갱신하고,
-// 경과시간은 performance.now()로 계산해 초 단위 누적 오차를 방지합니다.
 requestAnimationFrame(animationFrame);
-// 달력과 서버 저장 데이터는 기존처럼 30초마다 동기화합니다.
 setInterval(refresh, 30000);
