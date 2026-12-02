@@ -1,6 +1,6 @@
 {
   "name": "zeta-daily-checkin",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "description": "Chrome extension for daily Zeta attendance check-ins",
   "scripts": {
