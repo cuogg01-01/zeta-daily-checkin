@@ -10,6 +10,7 @@ const CHECKIN_POPUP_PORT_NAME = 'zeta-attendance-popup';
 
 let syncQueue = Promise.resolve();
 let checkinPopupConnections = 0;
+const checkinPopupPorts = new Set();
 
 function enqueueSync(reason) {
   syncQueue = syncQueue
@@ -33,6 +34,18 @@ async function loadData() {
 
 async function saveData(data) {
   await chrome.storage.local.set({ [STORAGE_KEY]: data });
+}
+
+function notifyCheckinPopups(data) {
+  const state = buildPopupState(data);
+  for (const port of checkinPopupPorts) {
+    try {
+      port.postMessage({ type: 'TRACKER_STATE', state: state });
+    } catch (error) {
+      checkinPopupPorts.delete(port);
+      checkinPopupConnections = checkinPopupPorts.size;
+    }
+  }
 }
 
 function pruneOldDays(days, now) {
@@ -117,6 +130,7 @@ async function syncTracker(_reason) {
 
   pruneOldDays(data.days, now);
   await saveData(data);
+  notifyCheckinPopups(data);
 }
 
 function buildPopupState(data) {
@@ -193,11 +207,13 @@ chrome.runtime.onStartup.addListener(() => {
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== CHECKIN_POPUP_PORT_NAME) return;
 
-  checkinPopupConnections += 1;
+  checkinPopupPorts.add(port);
+  checkinPopupConnections = checkinPopupPorts.size;
   enqueueSync('attendance-popup-opened');
 
   port.onDisconnect.addListener(() => {
-    checkinPopupConnections = Math.max(0, checkinPopupConnections - 1);
+    checkinPopupPorts.delete(port);
+    checkinPopupConnections = checkinPopupPorts.size;
     enqueueSync('attendance-popup-closed');
   });
 });
