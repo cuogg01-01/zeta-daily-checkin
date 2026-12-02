@@ -38,17 +38,17 @@ function formatDuration(totalSeconds) {
 
 function getTrackingMessage(reason) {
   const messages = {
-    tracking: '제타 탭을 활성 상태로 이용 중입니다.',
-    'tracking-popup': '출석 창을 열어둔 상태에서도 제타 이용시간을 측정하고 있습니다.',
-    idle: '키보드나 마우스 입력이 2분간 없어 측정을 잠시 멈췄습니다.',
-    locked: '기기가 잠겨 있어 측정을 멈췄습니다.',
-    'window-unfocused': '제타가 열린 Chrome 창을 사용하면 측정합니다.',
-    'other-tab': '제타 탭을 활성화하면 측정합니다.',
+    tracking: '제타 탭을 활성 상태로 이용하고 계십니다.',
+    'tracking-popup': '출석 창을 열어두셔도 제타 이용시간을 측정합니다.',
+    idle: '키보드나 마우스 입력이 2분간 없어 측정을 일시 중지했습니다.',
+    locked: '기기가 잠겨 있어 측정을 중지했습니다.',
+    'window-unfocused': '제타가 열린 Chrome 창을 사용하시면 측정합니다.',
+    'other-tab': '제타 탭을 활성화하시면 측정합니다.',
     'no-tab': '활성 탭을 확인할 수 없습니다.',
     unavailable: '탭 상태를 확인하지 못해 측정을 멈췄습니다.',
     starting: '제타 이용 상태를 확인하고 있습니다.'
   };
-  return messages[reason] || '제타 탭에서 활동하면 이용시간을 측정합니다.';
+  return messages[reason] || '제타 탭에서 활동하시면 이용시간을 측정합니다.';
 }
 
 function getAnchoredActiveSeconds(wallNow, monotonicNow) {
@@ -153,15 +153,15 @@ function renderLiveActivity() {
   elements.progressTrack.setAttribute('aria-valuenow', progress.toFixed(1));
 
   if (isCheckedIn) {
-    elements.progressCopy.textContent = '오늘 출석을 완료했습니다. 내일 다시 만나요!';
+    elements.progressCopy.textContent = '오늘 출석을 완료하셨습니다. 내일 다시 방문해 주세요.';
     elements.checkinButton.textContent = '오늘 출석 완료';
   } else if (today.canCheckIn) {
-    elements.progressCopy.textContent = '출석 조건을 달성했습니다. 버튼을 눌러 출석하세요.';
+    elements.progressCopy.textContent = '출석 조건을 달성하셨습니다. 버튼을 눌러 출석해 주세요.';
     elements.checkinButton.textContent = '출석 체크하기';
   } else {
     const remaining = Math.max(0, today.requiredSeconds - today.activeSeconds);
     elements.progressCopy.textContent =
-      '출석까지 ' + formatDuration(remaining) + ' 더 활동하면 됩니다.';
+      '출석까지 ' + formatDuration(remaining) + ' 더 이용하시면 됩니다.';
     elements.checkinButton.textContent = '5분 활동 후 출석 가능';
   }
 
@@ -303,17 +303,17 @@ elements.checkinButton.addEventListener('click', async () => {
       elements.actionMessage.textContent = '+' + response.pieces + ' 피스 출석 기록 완료';
       elements.actionMessage.classList.add('success');
     } else if (response && response.reason === 'already-checked-in') {
-      elements.actionMessage.textContent = '오늘은 이미 출석했습니다.';
+      elements.actionMessage.textContent = '오늘은 이미 출석하셨습니다.';
       await refresh();
     } else if (response && response.reason === 'not-enough-activity') {
-      elements.actionMessage.textContent = '출석 기준 활동시간을 먼저 채워주세요.';
+      elements.actionMessage.textContent = '출석 기준 활동시간을 먼저 채워 주시기 바랍니다.';
       await refresh();
     } else {
-      elements.actionMessage.textContent = '출석을 처리하지 못했습니다. 다시 시도해 주세요.';
+      elements.actionMessage.textContent = '출석을 처리하지 못했습니다. 다시 시도해 주시기 바랍니다.';
       await refresh();
     }
   } catch (error) {
-    elements.actionMessage.textContent = '출석 요청에 실패했습니다.';
+    elements.actionMessage.textContent = '출석 요청에 실패했습니다. 잠시 후 다시 시도해 주시기 바랍니다.';
     await refresh();
   }
 });
